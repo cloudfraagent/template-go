@@ -18,8 +18,8 @@
 #
 #   1. fast-forward it to the newest template-go release tag
 #   2. bump the pinned versions in every Makefile_*.mk (tool versions in
-#      Makefile_toolchain.mk, protoc in Makefile_proto.mk) to the newest
-#      upstream release of each tool
+#      Makefile_toolchain.mk, protoc in Makefile_proto.mk, Playwright in
+#      Makefile_javascript.mk) to the newest upstream release of each tool
 #   3. bump the terraform provider pins in any *.tf, and keep the
 #      required_version constraint aligned with TERRAFORM_VERSION
 #   4. re-vendor third_party/ from the upstream archives the makefiles fetch
@@ -28,7 +28,10 @@
 #
 # Step 2 only touches pins that hold a concrete version; a pin set to `latest`
 # is left alone. Every tool is pinned, so builds are reproducible and an
-# installed tool is only replaced when its pin moves.
+# installed tool is only replaced when its pin moves. A pin may be written with
+# any of the make assignment operators -- the JavaScript ones use ?= so a
+# project can hold its own version in its Makefile -- and the rewrite keeps
+# whichever operator the file uses.
 #
 # ANDROID_NDK_VERSION resolves from the android/ndk GitHub releases, whose tags
 # are the download-suffix the makefile builds its URL from (r28c, r29, r30).
@@ -41,7 +44,9 @@
 # itself -- so the check uses the exact URL the build would fetch, and the
 # script cannot drift out of sync with the makefile's per-OS URL tables. Tools
 # installed with `go install` are verified against the Go module proxy, which
-# is the authority for the version string the makefile passes to it.
+# is the authority for the version string the makefile passes to it. A pin with
+# no *_PACKAGE to expand -- Playwright, which npm installs -- is resolved from
+# its upstream releases but has no asset URL to check here.
 #
 # Nothing is committed and nothing is pushed: the script leaves the changes in
 # the working tree for review.
@@ -63,7 +68,7 @@ usage() {
 Usage: $0 [options]
 
 Update the checkout to the newest template-go release, bump the pinned tool
-versions in Makefile_toolchain.mk, and move the Go modules to their latest
+versions in the Makefile_*.mk files, and move the Go modules to their latest
 releases with the repo's own "make upgrade-deps" target. Changes are left
 uncommitted for review.
 
@@ -347,6 +352,10 @@ PIN_SOURCES=(
   "VIZB:goproxy:github.com/goptics/vizb"
   "PROTOC:github:protocolbuffers/protobuf"
   "ANDROID_NDK:github:android/ndk"
+  # Playwright is installed with npm rather than downloaded, so it has no
+  # *_PACKAGE URL to HEAD-check; its pin is the npm version, which matches the
+  # v-prefixed GitHub release tags the makefile comment points at.
+  "PLAYWRIGHT:github:microsoft/playwright"
 )
 
 # source_for PIN echoes the mapped source, or nothing when unmapped.
@@ -363,10 +372,11 @@ source_for() {
 
 # pin_value VAR [FILE] prints the normalized value of pin VAR, with surrounding
 # whitespace, trailing comments and trailing commas stripped. FILE defaults to
-# the makefile currently being rewritten.
+# the makefile currently being rewritten. The operator match allows ?=, += and
+# := as well as =: pins a project is meant to override are written that way.
 pin_value() {
   local file="${2-$MAKEFILE}" line value
-  line="$(grep -E "^$1[[:space:]]*=" "$file" | head -n 1)"
+  line="$(grep -E "^$1[[:space:]]*[:?+]?=" "$file" | head -n 1)"
   [[ -n "$line" ]] || return 1
   value="${line#*=}"
   value="${value//[[:space:]]/}"
@@ -421,6 +431,9 @@ bump_makefile_pins() {
   while IFS= read -r line; do
     var="${line%%=*}"
     var="${var//[[:space:]]/}"
+    # The operator may be ?=, += or :=; the character before the "=" is not
+    # part of the name.
+    var="${var%[?+:]}"
     current="${line#*=}"
     current="${current//[[:space:]]/}"
 
@@ -481,14 +494,15 @@ bump_makefile_pins() {
       continue
     fi
 
-    # Rewrite only the value so the file's own spacing style is preserved.
-    sed -i -E "s/^(${var})([[:space:]]*=[[:space:]]*).*/\1\2${newest}/" "$MAKEFILE"
+    # Rewrite only the value so the file's own spacing and assignment operator
+    # are preserved.
+    sed -i -E "s/^(${var})([[:space:]]*[:?+]?=[[:space:]]*).*/\1\2${newest}/" "$MAKEFILE"
     if [[ "$(pin_value "$var")" != "$newest" ]]; then
       echo "  error: $var still not set to $newest after rewriting $MAKEFILE" >&2
       exit 1
     fi
     printf '  %-22s %-10s -> %s\n' "$var" "$current" "$newest"
-  done < <(grep -E '^[A-Z0-9_]+_VERSION[[:space:]]*=' "$MAKEFILE")
+  done < <(grep -E '^[A-Z0-9_]+_VERSION[[:space:]]*[:?+]?=' "$MAKEFILE")
 }
 
 # --- step 4: terraform provider pins ----------------------------------------

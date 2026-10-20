@@ -88,8 +88,12 @@ package; the build system picks it up automatically.
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `make` / `make all`                | Build binaries for every supported platform                                                                    |
 | `make run`                         | Build and run the exampleapp binary                                                                            |
-| `make test`                        | Run the unit test suite                                                                                        |
+| `make test`                        | Run the test suite, including JavaScript when `JAVASCRIPT_DIR` is set                                          |
 | `make bench`                       | Run benchmarks                                                                                                 |
+| `make test-js`                     | Run the project's JavaScript tests (see [JavaScript and browser tests](#javascript-and-browser-tests))         |
+| `make tools-js`                    | Install the Playwright release and browsers pinned in `Makefile_javascript.mk`                                 |
+| `make test-browser`                | Run the JavaScript browser tests in each headless browser Playwright installs                                  |
+| `make browse TARGET=...`           | Open a page in a headless browser: its console output, failures, timings and a screenshot                      |
 | `make test-deflake`                | Re-run tests to catch flakes                                                                                   |
 | `make lint`                        | Run the full lint suite (see Features)                                                                         |
 | `make protos`                      | Generate code from `.proto` definitions                                                                        |
@@ -110,6 +114,59 @@ package; the build system picks it up automatically.
 make test
 make bench
 ```
+
+## JavaScript and browser tests
+
+`Makefile_javascript.mk` adds JavaScript tests, benchmarks and headless-browser
+tests. It is inert in the template: `JAVASCRIPT_DIR` is empty, so `make test`
+runs only the Go and Terraform suites and the JavaScript targets just say so.
+`Makefile_build.mk` includes it, so a project does not include it itself.
+
+To turn it on, set in the project's own `Makefile` (which `sync-template.sh`
+preserves; `Makefile_javascript.mk` itself is replaced on a template sync):
+
+```make
+JAVASCRIPT_DIR = pkg/myapp/web
+JAVASCRIPT_SERVER = build/bin/$(HOST_OS)/$(HOST_ARCH)/myapp$(EXE)
+JAVASCRIPT_EXTRA_ENV = APP_PORT=8080
+```
+
+The layout it expects under `JAVASCRIPT_DIR` is `*/test/*.test.js` (run on Node
+alone), `*/browser/*.browser.js` (driven in a real browser against
+`JAVASCRIPT_SERVER`), and `bench.js`, `browserbench.js` and `browse.js` at its
+top; each name is a variable in the makefile. `JAVASCRIPT_EXTRA_ENV` is for
+whatever else the scripts read from the environment. Setting `JAVASCRIPT_DIR`
+also makes `test-js` a prerequisite of `test`, so it runs as part of
+`make test` - which CI runs, so a project that turns it on needs Node.js and
+npm on its runners.
+
+```bash
+make test-js          # Node tests; part of `make test`
+make tools-js         # install the pinned Playwright release and its browsers
+make browsers         # just the headless browsers
+make benchmark-js     # the Node benchmark (bench.js)
+make test-browser     # the browser tests, one run per HEADLESS_BROWSERS
+make benchmark-browser [BROWSER=firefox]
+make browse TARGET=./site [SCREENSHOT=build/page.png]
+```
+
+Node.js and npm must already be installed, as the Go toolchain must be.
+Playwright and the browsers are downloaded into the toolchain cache
+(`TOOLCHAIN_CACHE`, `build/toolchain/` by default) under a directory keyed by
+host and version, `linux-x86_64/playwright-1.64.1/`, like every other pinned
+tool, so `make clean-cache` empties them along with the rest. The
+`PLAYWRIGHT_VERSION` pin is bumped by `scripts/template-go/update-project.sh`
+with the toolchain pins, and `make tools-js` installs what the pin names.
+Chromium and Firefox work on a plain Linux install; WebKit needs system
+libraries only root can add (`playwright install-deps webkit`), so it is opt-in
+with `make test-browser HEADLESS_BROWSERS=webkit`. `test-browser` is
+deliberately not part of `make test`: it downloads browsers, which the Go test
+suite shouldn't need.
+
+A project that had a `Makefile_javascript.mk` of its own before the template
+shipped one picks this file up on the next `sync-template.sh`, and drops its
+`include Makefile_javascript.mk` line: `Makefile_build.mk` brings the file in,
+and the settings above belong in its `Makefile` either way.
 
 ## Simulating CI locally
 

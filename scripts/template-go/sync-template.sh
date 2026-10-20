@@ -20,7 +20,9 @@
 # without hand-merging.
 #
 # In the target project it replaces:
-#   * every Makefile_*.mk        (Makefile and Makefile_testassets.mk are preserved)
+#   * every Makefile_*.mk        (Makefile and Makefile_testassets.mk are
+#                                 preserved, and so is a Makefile_*.mk that
+#                                 only the project has -- see the plan below)
 #   * every root dotfile config   (e.g. .golangci.yml, .yamllint.yml)
 #   * the whole .github/ directory (.github/workflows/deploy-*.yaml are preserved)
 #   * the whole scripts/template-go/ directory (the standard scripts, this one
@@ -81,7 +83,9 @@ SEED_ROOT_FILES=(".codespellignore" ".gitignore" "AGENTS.md")
 # customizes what lives inside .github/ and scripts/template-go/, so the sync
 # removes nothing in there beyond the replacement it already makes. Add the
 # paths of a workflow (and any file that existed only for it) when the
-# template stops shipping it.
+# template stops shipping it. A retired Makefile_*.mk has to be listed here too
+# for the same reason: the sync keeps a .mk it does not ship, because it may be
+# the project's own.
 RETIRED=(
   ".github/dependency-update-pr-body.md"
   ".github/template-sync-pr-body.md"
@@ -103,7 +107,8 @@ preserved, and the other files directly under scripts/ (e.g.
 scripts/prepare-ci.sh, scripts/Initialize-CI.ps1), AGENTS.md,
 .codespellignore and .gitignore are added only when missing and never
 overwritten. A file the template no longer ships - a retired workflow, for
-example - is deleted and reported by name.
+example - is deleted and reported by name. A Makefile_*.mk that only the
+project has is kept, since a project is free to add a makefile of its own.
 
 Options:
   -s, --source DIR   Read upstream files from local DIR instead of cloning
@@ -308,6 +313,7 @@ SEED=()
 KEEP=()
 PRESERVE=()
 LEGACY=()
+PROJECT_MK=()
 
 # Seed files are per-project customization points, so they are treated
 # differently from everything above: copied in only when the target has no
@@ -345,6 +351,13 @@ fi
 for f in "${TARGET_FILES[@]}"; do
   if [[ -n "${S_SET["$f"]:-}" ]]; then
     UPDATE+=("$f")
+  elif [[ "$f" == Makefile_*.mk ]]; then
+    # A Makefile_*.mk upstream does not ship belongs to the project: the
+    # Makefile includes whichever .mk files it needs, so a project is free to
+    # add its own (cloudfra/ffmpeg and cloudfra/hockeycoach have a
+    # Makefile_web.mk). Deleting one here would break its build, so retiring a
+    # makefile is done by name in RETIRED instead.
+    PROJECT_MK+=("$f")
   else
     DELETE+=("$f")
   fi
@@ -443,7 +456,7 @@ done
 for f in ${SEED[@]+"${SEED[@]}"}; do
   act seed "$f"
 done
-for f in ${KEEP[@]+"${KEEP[@]}"}; do
+for f in ${KEEP[@]+"${KEEP[@]}"} ${PROJECT_MK[@]+"${PROJECT_MK[@]}"}; do
   act keep "$f"
 done
 delete_retired_files

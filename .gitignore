@@ -42,6 +42,10 @@ profile.cov
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
+# npm dependencies. The JavaScript targets keep theirs in the toolchain cache,
+# but a local `npm install` in a web directory lands here.
+node_modules/
+
 # Go temp files
 __debug_bin
 __debug_bin.exe
